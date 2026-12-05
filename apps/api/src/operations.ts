@@ -6,7 +6,11 @@ import { z } from "zod";
 
 const scrypt = promisify(scryptCallback);
 const router = Router();
-const secret = process.env.AUTH_SECRET ?? "development-only-change-this-secret-32";
+const fallbackSecret = "development-only-change-this-secret-32";
+const secret = process.env.AUTH_SECRET ?? fallbackSecret;
+if (process.env.NODE_ENV === "production" && secret === fallbackSecret) {
+  throw new Error("AUTH_SECRET must be configured with a unique secret in production");
+}
 const sign = (payload: object) => {
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const signature = createHmac("sha256", secret).update(body).digest("base64url");
@@ -30,7 +34,7 @@ const Organization: any = mongoose.models.Organization ?? mongoose.model("Organi
 }, { timestamps: true }));
 const User: any = mongoose.models.AQUser ?? mongoose.model("AQUser", new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  passwordHash: { type: String, required: true }, refreshHash: { type: String, select: false }, name: { type: String, required: true },
+  passwordHash: { type: String, required: true }, refreshHash: { type: String, select: false }, refreshOrganizationId: { type: Schema.Types.ObjectId }, name: { type: String, required: true },
 }, { timestamps: true }));
 const Membership: any = mongoose.models.AQMembership ?? mongoose.model("AQMembership", new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
@@ -112,7 +116,7 @@ router.post("/auth/register", asyncRoute(async (req, res) => {
   await Membership.create({ organizationId: org._id, userId: user._id, role: "owner" });
   const accessToken = sign({ sub: String(user._id), org: String(org._id), exp: Date.now() + 15 * 60_000 });
   const refreshToken = randomBytes(48).toString("base64url");
-  await User.updateOne({ _id: user._id }, { $set: { refreshHash: createHmac("sha256", secret).update(refreshToken).digest("hex") } });
+  await User.updateOne({ _id: user._id }, { $set: { refreshHash: createHmac("sha256", secret).update(refreshToken).digest("hex"), refreshOrganizationId: org._id } });
   return res.status(201).json({ accessToken, refreshToken, expiresIn: 900, user: { id: user.id, name: user.name, email }, organization: { id: org.id, name: org.name, role: "owner" } });
 }));
 router.post("/auth/login", asyncRoute(async (req, res) => {
@@ -129,24 +133,33 @@ router.post("/auth/login", asyncRoute(async (req, res) => {
   const accessToken = sign({ sub: String(user._id), org: String(org!._id), exp: Date.now() + 15 * 60_000 });
   const refreshToken = randomBytes(48).toString("base64url");
   user.set("refreshHash", createHmac("sha256", secret).update(refreshToken).digest("hex"));
+  user.set("refreshOrganizationId", membership.organizationId);
   await user.save();
   return res.json({ accessToken, refreshToken, expiresIn: 900, user: { id: user.id, name: user.name, email: user.email }, organization: { id: org!.id, name: org!.name, role: membership.role } });
 }));
 router.post("/auth/refresh", asyncRoute(async (req, res) => {
   const input = parse(z.object({ refreshToken: z.string().min(32) }), req.body);
   const hash = createHmac("sha256", secret).update(input.refreshToken).digest("hex");
-  const user = await User.findOne({ refreshHash: hash });
-  if (!user) return res.status(401).json({ error: { code: "INVALID_REFRESH_TOKEN", message: "Refresh token is invalid or already rotated" } });
-  const membership = await Membership.findOne({ userId: user._id });
-  if (!membership) return res.status(403).json({ error: { code: "NO_MEMBERSHIP", message: "Membership required" } });
   const nextRefresh = randomBytes(48).toString("base64url");
-  user.set("refreshHash", createHmac("sha256", secret).update(nextRefresh).digest("hex"));
-  await user.save();
-  const accessToken = sign({ sub: String(user._id), org: String(membership.organizationId), exp: Date.now() + 15 * 60_000 });
+  const nextHash = createHmac("sha256", secret).update(nextRefresh).digest("hex");
+  // A single conditional update makes rotation one-time even under concurrent refresh requests.
+  const user = await User.findOneAndUpdate(
+    { refreshHash: hash, refreshOrganizationId: { $exists: true } },
+    { $set: { refreshHash: nextHash } },
+    { new: true },
+  ).select("+refreshHash");
+  if (!user) return res.status(401).json({ error: { code: "INVALID_REFRESH_TOKEN", message: "Refresh token is invalid or already rotated" } });
+  const organizationId = String(user.get("refreshOrganizationId"));
+  const membership = await Membership.findOne({ userId: user._id, organizationId });
+  if (!membership) {
+    await User.updateOne({ _id: user._id, refreshHash: nextHash }, { $unset: { refreshHash: 1, refreshOrganizationId: 1 } });
+    return res.status(403).json({ error: { code: "NO_MEMBERSHIP", message: "Membership required" } });
+  }
+  const accessToken = sign({ sub: String(user._id), org: organizationId, exp: Date.now() + 15 * 60_000 });
   return res.json({ accessToken, refreshToken: nextRefresh, expiresIn: 900 });
 }));
 router.post("/auth/logout", authenticate, asyncRoute(async (req, res) => {
-  await User.updateOne({ _id: req.auth!.userId }, { $unset: { refreshHash: 1 } });
+  await User.updateOne({ _id: req.auth!.userId }, { $unset: { refreshHash: 1, refreshOrganizationId: 1 } });
   return res.status(204).end();
 }));
 
