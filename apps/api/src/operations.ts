@@ -25,24 +25,24 @@ const verify = (token: string) => {
   } catch { return null; }
 };
 
-const Organization = mongoose.models.Organization ?? mongoose.model("Organization", new Schema({
+const Organization: any = mongoose.models.Organization ?? mongoose.model("Organization", new Schema({
   name: { type: String, required: true, trim: true }, slug: { type: String, required: true, unique: true },
 }, { timestamps: true }));
-const User = mongoose.models.AQUser ?? mongoose.model("AQUser", new Schema({
+const User: any = mongoose.models.AQUser ?? mongoose.model("AQUser", new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true }, refreshHash: { type: String, select: false }, name: { type: String, required: true },
 }, { timestamps: true }));
-const Membership = mongoose.models.AQMembership ?? mongoose.model("AQMembership", new Schema({
+const Membership: any = mongoose.models.AQMembership ?? mongoose.model("AQMembership", new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
   userId: { type: Schema.Types.ObjectId, required: true, index: true },
   role: { type: String, enum: ["owner", "admin", "operator", "viewer"], default: "operator" },
 }, { timestamps: true }).index({ organizationId: 1, userId: 1 }, { unique: true }));
-const Facility = mongoose.models.AQFacility ?? mongoose.model("AQFacility", new Schema({
+const Facility: any = mongoose.models.AQFacility ?? mongoose.model("AQFacility", new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
   code: { type: String, required: true }, name: { type: String, required: true },
   address: String, timezone: String, status: { type: String, enum: ["active", "inactive"], default: "active" },
 }, { timestamps: true }).index({ organizationId: 1, code: 1 }, { unique: true }));
-const Sensor = mongoose.models.AQSensor ?? mongoose.model("AQSensor", new Schema({
+const Sensor: any = mongoose.models.AQSensor ?? mongoose.model("AQSensor", new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
   facilityId: { type: Schema.Types.ObjectId, required: true, index: true },
   deviceId: { type: String, required: true }, name: { type: String, required: true },
@@ -50,7 +50,7 @@ const Sensor = mongoose.models.AQSensor ?? mongoose.model("AQSensor", new Schema
   manufacturer: String, model: String, serialNumber: String, installedAt: Date, calibrationDueAt: Date,
   connectionStatus: { type: String, enum: ["unknown", "connected", "disconnected"], default: "unknown" },
 }, { timestamps: true }).index({ organizationId: 1, deviceId: 1 }, { unique: true }));
-const Observation = mongoose.models.AQObservation ?? mongoose.model("AQObservation", new Schema({
+const Observation: any = mongoose.models.AQObservation ?? mongoose.model("AQObservation", new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
   facilityId: { type: Schema.Types.ObjectId, required: true, index: true },
   sensorId: { type: Schema.Types.ObjectId, required: true, index: true },
@@ -58,7 +58,7 @@ const Observation = mongoose.models.AQObservation ?? mongoose.model("AQObservati
   unit: { type: String, required: true }, observedAt: { type: Date, required: true },
   source: { type: String, required: true }, quality: { type: String, enum: ["validated", "unverified"], default: "unverified" },
 }, { timestamps: true }).index({ organizationId: 1, sensorId: 1, observedAt: -1 }));
-const Rule = mongoose.models.AQRule ?? mongoose.model("AQRule", new Schema({
+const Rule: any = mongoose.models.AQRule ?? mongoose.model("AQRule", new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
   facilityId: { type: Schema.Types.ObjectId, required: true, index: true },
   parameter: { type: String, required: true }, operator: { type: String, enum: ["gt", "gte", "lt", "lte"], required: true },
@@ -66,14 +66,14 @@ const Rule = mongoose.models.AQRule ?? mongoose.model("AQRule", new Schema({
   severity: { type: String, enum: ["low", "medium", "high", "critical"], default: "medium" },
   version: { type: Number, default: 1 }, enabled: { type: Boolean, default: true },
 }, { timestamps: true }));
-const Alert = mongoose.models.AQAlert ?? mongoose.model("AQAlert", new Schema({
+const Alert: any = mongoose.models.AQAlert ?? mongoose.model("AQAlert", new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
   facilityId: { type: Schema.Types.ObjectId, required: true }, ruleId: { type: Schema.Types.ObjectId, required: true },
   observationId: { type: Schema.Types.ObjectId, required: true }, message: { type: String, required: true },
   severity: String, status: { type: String, enum: ["open", "acknowledged", "resolved"], default: "open" },
   acknowledgedBy: Schema.Types.ObjectId, resolvedAt: Date,
 }, { timestamps: true }).index({ organizationId: 1, observationId: 1, ruleId: 1 }, { unique: true }));
-const Audit = mongoose.models.AQAudit ?? mongoose.model("AQAudit", new Schema({
+const Audit: any = mongoose.models.AQAudit ?? mongoose.model("AQAudit", new Schema({
   organizationId: Schema.Types.ObjectId, actorId: Schema.Types.ObjectId,
   action: String, resourceType: String, resourceId: Schema.Types.ObjectId, details: Schema.Types.Mixed,
 }, { timestamps: true }));
@@ -96,7 +96,7 @@ const requireRole = (...roles: string[]) => (req: Request, res: Response, next: 
   next();
 };
 const parse = <T,>(schema: z.ZodType<T>, input: unknown): T => schema.parse(input);
-const id = (value: string) => mongoose.isValidObjectId(value);
+const id = (value: unknown): value is string => typeof value === "string" && mongoose.isValidObjectId(value);
 const audit = (auth: NonNullable<AuthRequest["auth"]>, action: string, resourceType: string, resourceId: mongoose.Types.ObjectId, details: object = {}) =>
   Audit.create({ organizationId: auth.organizationId, actorId: auth.userId, action, resourceType, resourceId, details });
 
