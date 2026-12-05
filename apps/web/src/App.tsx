@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Building2, Cloud, Wind, AlertTriangle, MapPin, Settings, Leaf, LogIn, LogOut, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, Building2, Wind, AlertTriangle, MapPin, Settings, Leaf, LogOut, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Facility = { _id: string; code: string; name: string; address?: string; status: string };
 type Sensor = { _id: string; deviceId: string; name: string; parameter: string; connectionStatus: string };
@@ -12,7 +12,6 @@ async function api<T>(path: string, token: string, init: RequestInit = {}): Prom
 }
 export default function App() {
   const [token,setToken]=useState(()=>localStorage.getItem("aq.access")??"");
-  const [refresh,setRefresh]=useState(()=>localStorage.getItem("aq.refresh")??"");
   const [section,setSection]=useState("Overview");
   const [facilities,setFacilities]=useState<Facility[]>([]);
   const [sensors,setSensors]=useState<Sensor[]>([]);
@@ -25,11 +24,10 @@ export default function App() {
   const [sensorForm,setSensorForm]=useState({deviceId:"",name:"",parameter:"pm25"});
   const [selectedFacility,setSelectedFacility]=useState("");
   const [notice,setNotice]=useState("");
-  const headers=useMemo(()=>token?{Authorization:"Bearer "+token}:{},[token]);
   const load=useCallback(async()=>{if(!token)return;setBusy(true);setError("");try{const [f,a]=await Promise.all([api<{items:Facility[]}>("/facilities",token),api<{items:Alert[]}>("/alerts",token)]);setFacilities(f.items);setAlerts(a.items);if(f.items[0]&&!selectedFacility)setSelectedFacility(f.items[0]._id);const s=await Promise.all(f.items.map(x=>api<{items:Sensor[]}>("/facilities/"+x._id+"/sensors",token)));setSensors(s.flatMap(x=>x.items));}catch(e){setError(e instanceof Error?e.message:"Unable to load workspace");}finally{setBusy(false);}},[token,selectedFacility]);
   useEffect(()=>{void load();},[load]);
-  const authenticate=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{const r=await fetch(API+"/auth/"+authMode,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)});const data=await r.json();if(!r.ok)throw new Error(data?.error?.message??"Authentication failed");localStorage.setItem("aq.access",data.accessToken);localStorage.setItem("aq.refresh",data.refreshToken);setToken(data.accessToken);setRefresh(data.refreshToken);setNotice("Signed in successfully");}catch(e){setError(e instanceof Error?e.message:"Authentication failed");}finally{setBusy(false);}};
-  const logout=async()=>{try{await api("/auth/logout",token,{method:"POST"});}catch{}localStorage.removeItem("aq.access");localStorage.removeItem("aq.refresh");setToken("");setRefresh("");setFacilities([]);setSensors([]);setAlerts([]);};
+  const authenticate=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{const r=await fetch(API+"/auth/"+authMode,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)});const data=await r.json();if(!r.ok)throw new Error(data?.error?.message??"Authentication failed");localStorage.setItem("aq.access",data.accessToken);localStorage.setItem("aq.refresh",data.refreshToken);setToken(data.accessToken);setNotice("Signed in successfully");}catch(e){setError(e instanceof Error?e.message:"Authentication failed");}finally{setBusy(false);}};
+  const logout=async()=>{try{await api("/auth/logout",token,{method:"POST"});}catch{}localStorage.removeItem("aq.access");localStorage.removeItem("aq.refresh");setToken("");setFacilities([]);setSensors([]);setAlerts([]);};
   const createFacility=async(e:React.FormEvent)=>{e.preventDefault();try{const r=await api<{facility:Facility}>("/facilities",token,{method:"POST",body:JSON.stringify(facilityForm)});setFacilityForm({code:"",name:"",address:""});setSelectedFacility(r.facility._id);setNotice("Facility created");await load();}catch(e){setError(e instanceof Error?e.message:"Unable to create facility");}};
   const createSensor=async(e:React.FormEvent)=>{e.preventDefault();if(!selectedFacility)return;try{await api("/facilities/"+selectedFacility+"/sensors",token,{method:"POST",body:JSON.stringify(sensorForm)});setSensorForm({deviceId:"",name:"",parameter:"pm25"});setNotice("Sensor inventory record created");await load();}catch(e){setError(e instanceof Error?e.message:"Unable to create sensor");}};
   const updateAlert=async(id:string,status:"acknowledged"|"resolved")=>{try{await api("/alerts/"+id+"/status",token,{method:"PATCH",body:JSON.stringify({status})});await load();}catch(e){setError(e instanceof Error?e.message:"Unable to update alert");}};
