@@ -27,3 +27,9 @@ MongoDB indexes enforce organization-scoped facility codes and sensor device ide
 
 ## Not included
 No live BMS/IoT ingestion, vendor integrations, calibration certification, medical/health recommendations, external alert delivery, regulatory certification, or production deployment claim is made. Sensor connectivity is inventory metadata only.
+
+## Operator dashboard
+The React workspace supports organization registration/login, facility creation and listing, sensor inventory registration, alert listing and acknowledgement/resolution, plus a tenant-scoped overview. API requests use the short-lived access token held in browser local storage; sign-out calls the revocation endpoint and clears the local tokens. Configure `VITE_API_URL` when the API is hosted on a different origin. The UI deliberately labels connectivity as inventory metadata and does not fabricate live readings.
+
+## Validation coverage
+The API foundation test suite verifies public liveness/platform metadata, stable 404 behavior, and unauthenticated rejection for facilities, alerts and threshold-rule creation. Tenant isolation and role behavior are enforced in request handlers by resolving the bearer-token subject against the membership collection and including the authenticated organization ID in resource queries; production deployment should add database-backed integration tests with isolated test tenants.
