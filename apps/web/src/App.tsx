@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Activity, Building2, Wind, AlertTriangle, MapPin, Settings, Leaf, LogOut, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Facility = { _id: string; code: string; name: string; address?: string; status: string };
