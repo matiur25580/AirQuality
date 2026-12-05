@@ -30,7 +30,7 @@ const Organization = mongoose.models.Organization ?? mongoose.model("Organizatio
 }, { timestamps: true }));
 const User = mongoose.models.AQUser ?? mongoose.model("AQUser", new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  passwordHash: { type: String, required: true }, name: { type: String, required: true },
+  passwordHash: { type: String, required: true }, refreshHash: { type: String, select: false }, name: { type: String, required: true },
 }, { timestamps: true }));
 const Membership = mongoose.models.AQMembership ?? mongoose.model("AQMembership", new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
