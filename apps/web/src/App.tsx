@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, Building2, Wind, AlertTriangle, MapPin, Settings, Leaf, LogOut, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Facility = { _id: string; code: string; name: string; address?: string; status: string };
-type Sensor = { _id: string; deviceId: string; name: string; parameter: string; connectionStatus: string };
+type Sensor = { _id: string; facilityId:string; deviceId: string; name: string; parameter: string; connectionStatus: string };
 type Alert = { _id: string; message: string; severity: string; status: string; createdAt: string };
 const API = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "") + "/api/v1";
 async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
