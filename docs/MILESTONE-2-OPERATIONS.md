@@ -53,3 +53,23 @@ The API foundation test suite verifies public liveness/platform metadata, stable
 
 ## Interpretation boundaries
 All aggregates are descriptive statistics of stored sensor observations, grouped by parameter and unit. They do not infer exposure risk, health outcomes, ventilation recommendations or regulatory compliance. Alert status counts reflect current alert lifecycle state, not only alerts created within the selected observation window. No live sensor feed or external integration is introduced.
+
+
+# Milestone 4 — Calibration & maintenance assurance
+
+## Capabilities
+- Tenant-scoped maintenance work orders tied to a facility and sensor, with organization-unique ticket codes, work type, priority, technician/team assignment, summary and due date.
+- Work types: calibration, inspection, repair, replacement and cleaning.
+- Lifecycle: scheduled → in progress → completed, with cancellation allowed from scheduled or in-progress states. Conditional updates prevent stale concurrent status changes.
+- Mandatory completion/cancellation notes; calibration work orders require a human-entered result (passed, failed or adjusted) before completion.
+- Optional next calibration due date updates the sensor inventory only after a passed or adjusted calibration result. Failed calibration cannot advance the due date.
+- HTTPS-only evidence references, append-only audit events, due/overdue and due-within-seven-days work-order summaries.
+- React maintenance workspace for work-order creation, assignment, starting, completion and cancellation.
+
+## API
+- `GET /api/v1/maintenance?facilityId=&sensorId=&status=&page=&limit=` — tenant-scoped work orders and due-date summary.
+- `POST /api/v1/maintenance` — create a work order after validating that the facility and sensor belong to the authenticated organization.
+- `PATCH /api/v1/maintenance/:id/status` — advance or cancel a work order with completion notes and, for calibration, an explicit result.
+
+## Governance and boundaries
+Mutations require owner/admin/operator roles. Organization scope is derived from the authenticated principal; client-supplied organization IDs are not accepted. Calibration results are technician-entered records and do not certify sensor accuracy, calibration traceability or regulatory compliance. The workflow does not connect to sensors or automatically alter readings. Evidence is stored as HTTPS references only; no file upload, external technician dispatch or vendor integration is implemented.
