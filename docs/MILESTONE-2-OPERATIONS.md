@@ -33,3 +33,23 @@ The React workspace supports organization registration/login, facility creation 
 
 ## Validation coverage
 The API foundation test suite verifies public liveness/platform metadata, stable 404 behavior, and unauthenticated rejection for facilities, alerts and threshold-rule creation. Tenant isolation and role behavior are enforced in request handlers by resolving the bearer-token subject against the membership collection and including the authenticated organization ID in resource queries; production deployment should add database-backed integration tests with isolated test tenants.
+
+
+# Milestone 3 — Environmental intelligence & trend analytics
+
+## Capabilities
+- Tenant-wide environmental observation overview over a bounded date window (maximum 90 days), optionally scoped to one facility.
+- Observation volume, validated/unverified counts and validation rate, sensor coverage, open alert count, and alert status/severity breakdown.
+- Parameter summaries grouped by both parameter and recorded unit, including count, average, minimum, maximum and latest observation time. Units are never combined.
+- Daily observation volume and validated counts for operational trend review.
+- Paginated facility observation history with date, parameter and quality filters.
+- Tenant-scoped threshold rule listing, including version, enabled state and severity.
+- React Environmental Intelligence dashboard with coverage, parameter and daily-volume summaries.
+
+## API
+- `GET /api/v1/analytics/overview?facilityId=&from=&to=` — tenant-wide or facility-specific summary. Defaults to the previous 30 days; date windows are limited to 90 days.
+- `GET /api/v1/facilities/:facilityId/observations?from=&to=&parameter=&quality=&page=&limit=` — facility-scoped observation history.
+- `GET /api/v1/rules?facilityId=` — list tenant-scoped threshold rule versions.
+
+## Interpretation boundaries
+All aggregates are descriptive statistics of stored sensor observations, grouped by parameter and unit. They do not infer exposure risk, health outcomes, ventilation recommendations or regulatory compliance. Alert status counts reflect current alert lifecycle state, not only alerts created within the selected observation window. No live sensor feed or external integration is introduced.
