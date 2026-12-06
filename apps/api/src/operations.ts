@@ -1,0 +1,240 @@
+import { Router, type Request, type Response, type NextFunction } from "express";
+import mongoose, { Schema } from "mongoose";
+import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHmac } from "node:crypto";
+import { promisify } from "node:util";
+import { z } from "zod";
+
+const scrypt = promisify(scryptCallback);
+const router = Router();
+const fallbackSecret = "development-only-change-this-secret-32";
+const secret = process.env.AUTH_SECRET ?? fallbackSecret;
+if (process.env.NODE_ENV === "production" && secret === fallbackSecret) {
+  throw new Error("AUTH_SECRET must be configured with a unique secret in production");
+}
+const sign = (payload: object) => {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signature = createHmac("sha256", secret).update(body).digest("base64url");
+  return body + "." + signature;
+};
+const verify = (token: string) => {
+  const [body, signature] = token.split(".");
+  if (!body || !signature) return null;
+  const expected = createHmac("sha256", secret).update(body).digest();
+  let actual: Buffer;
+  try { actual = Buffer.from(signature, "base64url"); } catch { return null; }
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  try {
+    const value = JSON.parse(Buffer.from(body, "base64url").toString());
+    return value.exp > Date.now() ? value : null;
+  } catch { return null; }
+};
+
+const Organization: any = mongoose.models.Organization ?? mongoose.model("Organization", new Schema({
+  name: { type: String, required: true, trim: true }, slug: { type: String, required: true, unique: true },
+}, { timestamps: true }));
+const User: any = mongoose.models.AQUser ?? mongoose.model("AQUser", new Schema({
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  passwordHash: { type: String, required: true }, refreshHash: { type: String, select: false }, refreshOrganizationId: { type: Schema.Types.ObjectId }, name: { type: String, required: true },
+}, { timestamps: true }));
+const Membership: any = mongoose.models.AQMembership ?? mongoose.model("AQMembership", new Schema({
+  organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
+  userId: { type: Schema.Types.ObjectId, required: true, index: true },
+  role: { type: String, enum: ["owner", "admin", "operator", "viewer"], default: "operator" },
+}, { timestamps: true }).index({ organizationId: 1, userId: 1 }, { unique: true }));
+const Facility: any = mongoose.models.AQFacility ?? mongoose.model("AQFacility", new Schema({
+  organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
+  code: { type: String, required: true }, name: { type: String, required: true },
+  address: String, timezone: String, status: { type: String, enum: ["active", "inactive"], default: "active" },
+}, { timestamps: true }).index({ organizationId: 1, code: 1 }, { unique: true }));
+const Sensor: any = mongoose.models.AQSensor ?? mongoose.model("AQSensor", new Schema({
+  organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
+  facilityId: { type: Schema.Types.ObjectId, required: true, index: true },
+  deviceId: { type: String, required: true }, name: { type: String, required: true },
+  parameter: { type: String, enum: ["pm25", "pm10", "co2", "tvoc", "temperature", "humidity"], required: true },
+  manufacturer: String, model: String, serialNumber: String, installedAt: Date, calibrationDueAt: Date,
+  connectionStatus: { type: String, enum: ["unknown", "connected", "disconnected"], default: "unknown" },
+}, { timestamps: true }).index({ organizationId: 1, deviceId: 1 }, { unique: true }));
+const Observation: any = mongoose.models.AQObservation ?? mongoose.model("AQObservation", new Schema({
+  organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
+  facilityId: { type: Schema.Types.ObjectId, required: true, index: true },
+  sensorId: { type: Schema.Types.ObjectId, required: true, index: true },
+  parameter: { type: String, required: true }, value: { type: Number, required: true },
+  unit: { type: String, required: true }, observedAt: { type: Date, required: true },
+  source: { type: String, required: true }, quality: { type: String, enum: ["validated", "unverified"], default: "unverified" },
+}, { timestamps: true }).index({ organizationId: 1, sensorId: 1, observedAt: -1 }));
+const Rule: any = mongoose.models.AQRule ?? mongoose.model("AQRule", new Schema({
+  organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
+  facilityId: { type: Schema.Types.ObjectId, required: true, index: true },
+  parameter: { type: String, required: true }, operator: { type: String, enum: ["gt", "gte", "lt", "lte"], required: true },
+  threshold: { type: Number, required: true }, unit: { type: String, required: true },
+  severity: { type: String, enum: ["low", "medium", "high", "critical"], default: "medium" },
+  version: { type: Number, default: 1 }, enabled: { type: Boolean, default: true },
+}, { timestamps: true }));
+const Alert: any = mongoose.models.AQAlert ?? mongoose.model("AQAlert", new Schema({
+  organizationId: { type: Schema.Types.ObjectId, required: true, index: true },
+  facilityId: { type: Schema.Types.ObjectId, required: true }, ruleId: { type: Schema.Types.ObjectId, required: true },
+  observationId: { type: Schema.Types.ObjectId, required: true }, message: { type: String, required: true },
+  severity: String, status: { type: String, enum: ["open", "acknowledged", "resolved"], default: "open" },
+  acknowledgedBy: Schema.Types.ObjectId, resolvedAt: Date,
+}, { timestamps: true }).index({ organizationId: 1, observationId: 1, ruleId: 1 }, { unique: true }));
+const Audit: any = mongoose.models.AQAudit ?? mongoose.model("AQAudit", new Schema({
+  organizationId: Schema.Types.ObjectId, actorId: Schema.Types.ObjectId,
+  action: String, resourceType: String, resourceId: Schema.Types.ObjectId, details: Schema.Types.Mixed,
+}, { timestamps: true }));
+
+type AuthRequest = Request & { auth?: { userId: string; organizationId: string; role: string } };
+const asyncRoute = (fn: (req: AuthRequest, res: Response) => Promise<unknown>) =>
+  (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req as AuthRequest, res)).catch(next);
+const authenticate = asyncRoute(async (req, res) => {
+  const header = req.header("authorization") ?? "";
+  const claims = header.startsWith("Bearer ") ? verify(header.slice(7)) : null;
+  if (!claims?.sub || !claims?.org) return res.status(401).json({ error: { code: "UNAUTHENTICATED", message: "Valid access token required" } });
+  const membership = await Membership.findOne({ userId: claims.sub, organizationId: claims.org }).lean();
+  if (!membership) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Organization membership required" } });
+  req.auth = { userId: String(claims.sub), organizationId: String(claims.org), role: String(membership.role) };
+  return undefined;
+});
+const requireRole = (...roles: string[]) => (req: Request, res: Response, next: NextFunction) => {
+  const auth = (req as AuthRequest).auth;
+  if (!auth || !roles.includes(auth.role)) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Insufficient role" } });
+  next();
+};
+const parse = <T,>(schema: z.ZodType<T>, input: unknown): T => schema.parse(input);
+const id = (value: unknown): value is string => typeof value === "string" && mongoose.isValidObjectId(value);
+const audit = (auth: NonNullable<AuthRequest["auth"]>, action: string, resourceType: string, resourceId: mongoose.Types.ObjectId, details: object = {}) =>
+  Audit.create({ organizationId: auth.organizationId, actorId: auth.userId, action, resourceType, resourceId, details });
+
+router.post("/auth/register", asyncRoute(async (req, res) => {
+  const input = parse(z.object({ organization: z.string().min(2).max(100), name: z.string().min(2).max(100), email: z.string().email(), password: z.string().min(12).max(128) }), req.body);
+  const email = input.email.toLowerCase();
+  if (await User.exists({ email })) return res.status(409).json({ error: { code: "EMAIL_EXISTS", message: "Email already registered" } });
+  const salt = randomBytes(16).toString("hex");
+  const hash = (await scrypt(input.password, salt, 64)) as Buffer;
+  const user = await User.create({ email, name: input.name, passwordHash: salt + ":" + hash.toString("hex") });
+  const slug = input.organization.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + randomBytes(3).toString("hex");
+  const org = await Organization.create({ name: input.organization, slug });
+  await Membership.create({ organizationId: org._id, userId: user._id, role: "owner" });
+  const accessToken = sign({ sub: String(user._id), org: String(org._id), exp: Date.now() + 15 * 60_000 });
+  const refreshToken = randomBytes(48).toString("base64url");
+  await User.updateOne({ _id: user._id }, { $set: { refreshHash: createHmac("sha256", secret).update(refreshToken).digest("hex"), refreshOrganizationId: org._id } });
+  return res.status(201).json({ accessToken, refreshToken, expiresIn: 900, user: { id: user.id, name: user.name, email }, organization: { id: org.id, name: org.name, role: "owner" } });
+}));
+router.post("/auth/login", asyncRoute(async (req, res) => {
+  const input = parse(z.object({ email: z.string().email(), password: z.string().min(1), organizationId: z.string().optional() }), req.body);
+  const user = await User.findOne({ email: input.email.toLowerCase() });
+  if (!user) return res.status(401).json({ error: { code: "INVALID_CREDENTIALS", message: "Invalid email or password" } });
+  const [salt, stored] = user.passwordHash.split(":");
+  const candidate = (await scrypt(input.password, salt, 64)) as Buffer;
+  const expected = Buffer.from(stored, "hex");
+  if (candidate.length !== expected.length || !timingSafeEqual(candidate, expected)) return res.status(401).json({ error: { code: "INVALID_CREDENTIALS", message: "Invalid email or password" } });
+  const membership = await Membership.findOne({ userId: user._id, ...(input.organizationId ? { organizationId: input.organizationId } : {}) });
+  if (!membership) return res.status(403).json({ error: { code: "NO_MEMBERSHIP", message: "No matching organization membership" } });
+  const org = await Organization.findById(membership.organizationId);
+  const accessToken = sign({ sub: String(user._id), org: String(org!._id), exp: Date.now() + 15 * 60_000 });
+  const refreshToken = randomBytes(48).toString("base64url");
+  user.set("refreshHash", createHmac("sha256", secret).update(refreshToken).digest("hex"));
+  user.set("refreshOrganizationId", membership.organizationId);
+  await user.save();
+  return res.json({ accessToken, refreshToken, expiresIn: 900, user: { id: user.id, name: user.name, email: user.email }, organization: { id: org!.id, name: org!.name, role: membership.role } });
+}));
+router.post("/auth/refresh", asyncRoute(async (req, res) => {
+  const input = parse(z.object({ refreshToken: z.string().min(32) }), req.body);
+  const hash = createHmac("sha256", secret).update(input.refreshToken).digest("hex");
+  const nextRefresh = randomBytes(48).toString("base64url");
+  const nextHash = createHmac("sha256", secret).update(nextRefresh).digest("hex");
+  // A single conditional update makes rotation one-time even under concurrent refresh requests.
+  const user = await User.findOneAndUpdate(
+    { refreshHash: hash, refreshOrganizationId: { $exists: true } },
+    { $set: { refreshHash: nextHash } },
+    { new: true },
+  ).select("+refreshHash");
+  if (!user) return res.status(401).json({ error: { code: "INVALID_REFRESH_TOKEN", message: "Refresh token is invalid or already rotated" } });
+  const organizationId = String(user.get("refreshOrganizationId"));
+  const membership = await Membership.findOne({ userId: user._id, organizationId });
+  if (!membership) {
+    await User.updateOne({ _id: user._id, refreshHash: nextHash }, { $unset: { refreshHash: 1, refreshOrganizationId: 1 } });
+    return res.status(403).json({ error: { code: "NO_MEMBERSHIP", message: "Membership required" } });
+  }
+  const accessToken = sign({ sub: String(user._id), org: organizationId, exp: Date.now() + 15 * 60_000 });
+  return res.json({ accessToken, refreshToken: nextRefresh, expiresIn: 900 });
+}));
+router.post("/auth/logout", authenticate, asyncRoute(async (req, res) => {
+  await User.updateOne({ _id: req.auth!.userId }, { $unset: { refreshHash: 1, refreshOrganizationId: 1 } });
+  return res.status(204).end();
+}));
+
+router.use(authenticate);
+router.get("/me", asyncRoute(async (req, res) => {
+  const user = await User.findById(req.auth!.userId).select("name email").lean();
+  return res.json({ user, organizationId: req.auth!.organizationId, role: req.auth!.role });
+}));
+router.get("/facilities", asyncRoute(async (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1), limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+  const filter: Record<string, unknown> = { organizationId: req.auth!.organizationId };
+  if (req.query.search) filter.name = { $regex: String(req.query.search).slice(0, 80), $options: "i" };
+  const [items, total] = await Promise.all([Facility.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(limit).lean(), Facility.countDocuments(filter)]);
+  return res.json({ items, page, limit, total });
+}));
+router.post("/facilities", requireRole("owner", "admin", "operator"), asyncRoute(async (req, res) => {
+  const input = parse(z.object({ code: z.string().min(2).max(32).regex(/^[A-Za-z0-9_-]+$/), name: z.string().min(2).max(120), address: z.string().max(300).optional(), timezone: z.string().max(80).optional() }), req.body);
+  const facility = await Facility.create({ ...input, organizationId: req.auth!.organizationId });
+  await audit(req.auth!, "facility.created", "facility", facility._id);
+  return res.status(201).json({ facility });
+}));
+router.get("/facilities/:facilityId/sensors", asyncRoute(async (req, res) => {
+  if (!id(req.params.facilityId)) return res.status(400).json({ error: { code: "INVALID_ID", message: "Invalid facility id" } });
+  const facility = await Facility.exists({ _id: req.params.facilityId, organizationId: req.auth!.organizationId });
+  if (!facility) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Facility not found" } });
+  return res.json({ items: await Sensor.find({ facilityId: req.params.facilityId, organizationId: req.auth!.organizationId }).lean() });
+}));
+router.post("/facilities/:facilityId/sensors", requireRole("owner", "admin", "operator"), asyncRoute(async (req, res) => {
+  if (!id(req.params.facilityId)) return res.status(400).json({ error: { code: "INVALID_ID", message: "Invalid facility id" } });
+  const facility = await Facility.exists({ _id: req.params.facilityId, organizationId: req.auth!.organizationId });
+  if (!facility) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Facility not found" } });
+  const input = parse(z.object({ deviceId: z.string().min(2).max(64), name: z.string().min(2).max(120), parameter: z.enum(["pm25", "pm10", "co2", "tvoc", "temperature", "humidity"]), manufacturer: z.string().max(100).optional(), model: z.string().max(100).optional(), serialNumber: z.string().max(100).optional(), installedAt: z.coerce.date().optional(), calibrationDueAt: z.coerce.date().optional() }), req.body);
+  const sensor = await Sensor.create({ ...input, organizationId: req.auth!.organizationId, facilityId: req.params.facilityId });
+  await audit(req.auth!, "sensor.created", "sensor", sensor._id);
+  return res.status(201).json({ sensor });
+}));
+router.post("/observations", requireRole("owner", "admin", "operator"), asyncRoute(async (req, res) => {
+  const input = parse(z.object({ sensorId: z.string().refine(id), value: z.number().finite(), unit: z.string().min(1).max(16), observedAt: z.coerce.date(), source: z.string().min(2).max(120), quality: z.enum(["validated", "unverified"]).default("unverified") }), req.body);
+  const sensor = await Sensor.findOne({ _id: input.sensorId, organizationId: req.auth!.organizationId }).lean();
+  if (!sensor) return res.status(404).json({ error: { code: "SENSOR_NOT_FOUND", message: "Sensor not found in this organization" } });
+  const observation = await Observation.create({ ...input, parameter: sensor.parameter, facilityId: sensor.facilityId, organizationId: req.auth!.organizationId });
+  const rules = await Rule.find({ organizationId: req.auth!.organizationId, facilityId: sensor.facilityId, parameter: sensor.parameter, enabled: true }).lean();
+  for (const rule of rules) {
+    const triggered = rule.operator === "gt" ? input.value > rule.threshold : rule.operator === "gte" ? input.value >= rule.threshold : rule.operator === "lt" ? input.value < rule.threshold : input.value <= rule.threshold;
+    if (triggered && input.quality === "validated") {
+      await Alert.updateOne({ organizationId: req.auth!.organizationId, observationId: observation._id, ruleId: rule._id }, { $setOnInsert: { organizationId: req.auth!.organizationId, facilityId: sensor.facilityId, ruleId: rule._id, observationId: observation._id, severity: rule.severity, message: `${sensor.parameter} ${rule.operator} ${rule.threshold} ${rule.unit}; observed ${input.value} ${input.unit}`, status: "open" } }, { upsert: true });
+    }
+  }
+  await audit(req.auth!, "observation.recorded", "observation", observation._id, { quality: input.quality });
+  return res.status(201).json({ observation, evaluatedRules: rules.length });
+}));
+router.post("/rules", requireRole("owner", "admin"), asyncRoute(async (req, res) => {
+  const input = parse(z.object({ facilityId: z.string().refine(id), parameter: z.enum(["pm25", "pm10", "co2", "tvoc", "temperature", "humidity"]), operator: z.enum(["gt", "gte", "lt", "lte"]), threshold: z.number().finite(), unit: z.string().min(1).max(16), severity: z.enum(["low", "medium", "high", "critical"]).default("medium") }), req.body);
+  const facility = await Facility.exists({ _id: input.facilityId, organizationId: req.auth!.organizationId });
+  if (!facility) return res.status(404).json({ error: { code: "FACILITY_NOT_FOUND", message: "Facility not found" } });
+  const previous = await Rule.findOne({ organizationId: req.auth!.organizationId, facilityId: input.facilityId, parameter: input.parameter }).sort({ version: -1 });
+  const rule = await Rule.create({ ...input, organizationId: req.auth!.organizationId, version: (previous?.version ?? 0) + 1 });
+  await audit(req.auth!, "threshold_rule.created", "rule", rule._id, { version: rule.version });
+  return res.status(201).json({ rule });
+}));
+router.get("/alerts", asyncRoute(async (req, res) => {
+  const filter: Record<string, unknown> = { organizationId: req.auth!.organizationId };
+  if (["open", "acknowledged", "resolved"].includes(String(req.query.status))) filter.status = req.query.status;
+  return res.json({ items: await Alert.find(filter).sort({ createdAt: -1 }).limit(100).lean() });
+}));
+router.patch("/alerts/:alertId/status", requireRole("owner", "admin", "operator"), asyncRoute(async (req, res) => {
+  if (!id(req.params.alertId)) return res.status(400).json({ error: { code: "INVALID_ID", message: "Invalid alert id" } });
+  const status = parse(z.enum(["acknowledged", "resolved"]), (req.body as { status?: unknown })?.status);
+  const alert = await Alert.findOneAndUpdate({ _id: req.params.alertId, organizationId: req.auth!.organizationId }, { $set: { status, ...(status === "acknowledged" ? { acknowledgedBy: req.auth!.userId } : { resolvedAt: new Date() }) } }, { new: true });
+  if (!alert) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Alert not found" } });
+  await audit(req.auth!, `alert.${status}`, "alert", alert._id);
+  return res.json({ alert });
+}));
+router.get("/audit", requireRole("owner", "admin"), asyncRoute(async (req, res) => {
+  const items = await Audit.find({ organizationId: req.auth!.organizationId }).sort({ createdAt: -1 }).limit(100).lean();
+  return res.json({ items });
+}));
+export default router;

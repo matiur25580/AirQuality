@@ -1,0 +1,35 @@
+# AirQuality — Milestone 2: Facility & environmental operations
+
+## Capabilities
+- Organization registration, email/password login, 15-minute HMAC-SHA256 bearer access tokens, opaque refresh-token rotation and logout revocation. Passwords use Node.js scrypt with per-user random salts; refresh tokens are stored as keyed hashes only.
+- Organization membership and role checks (owner/admin/operator/viewer). Every protected query scopes resources to the authenticated membership's organization; clients cannot select a tenant by submitting an organization ID.
+- Tenant-scoped facility registry with organization-unique facility codes, paginated/searchable listing and facility-bound sensor inventory.
+- Sensor metadata includes parameter, manufacturer/model/serial, installation and calibration dates, and connection state. No live sensor transport is implemented.
+- Provenance-bearing observations capture parameter, numeric value, unit, observation timestamp, source and validation state.
+- Versioned threshold rules evaluate persisted validated observations deterministically. Triggered alerts retain the rule and observation references and support open, acknowledged and resolved states.
+- Append-oriented audit records for facility, sensor, observation, rule and alert actions.
+
+## API
+All routes are under `/api/v1`.
+- `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`
+- `GET /me`
+- `GET|POST /facilities`
+- `GET|POST /facilities/:facilityId/sensors`
+- `POST /observations`
+- `POST /rules`
+- `GET /alerts`, `PATCH /alerts/:alertId/status`
+- `GET /audit`
+
+Protected endpoints require `Authorization: Bearer <accessToken>`. Registration accepts organization, name, email and a password of at least 12 characters. Set `AUTH_SECRET` to a cryptographically random value of at least 32 characters in every deployed environment; the checked-in fallback is for local development only and must never be used in production.
+
+## Data and security boundaries
+MongoDB indexes enforce organization-scoped facility codes and sensor device identifiers. Observations are accepted only for a sensor owned by the current organization. Rule creation verifies facility ownership. Alerts are created only from validated observations and matching enabled rules; unverified observations are stored but do not generate alerts. The threshold engine is deterministic and does not infer health risk or regulatory compliance.
+
+## Not included
+No live BMS/IoT ingestion, vendor integrations, calibration certification, medical/health recommendations, external alert delivery, regulatory certification, or production deployment claim is made. Sensor connectivity is inventory metadata only.
+
+## Operator dashboard
+The React workspace supports organization registration/login, facility creation and listing, sensor inventory registration, alert listing and acknowledgement/resolution, plus a tenant-scoped overview. API requests use the short-lived access token held in browser local storage; sign-out calls the revocation endpoint and clears the local tokens. Configure `VITE_API_URL` when the API is hosted on a different origin. The UI deliberately labels connectivity as inventory metadata and does not fabricate live readings.
+
+## Validation coverage
+The API foundation test suite verifies public liveness/platform metadata, stable 404 behavior, and unauthenticated rejection for facilities, alerts and threshold-rule creation. Tenant isolation and role behavior are enforced in request handlers by resolving the bearer-token subject against the membership collection and including the authenticated organization ID in resource queries; production deployment should add database-backed integration tests with isolated test tenants.
