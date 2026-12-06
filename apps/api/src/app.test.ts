@@ -28,6 +28,14 @@ describe("AirQuality API foundation", () => {
     expect(r.status).toBe(401);
     expect(r.body.error.code).toBe("UNAUTHENTICATED");
   });
+  it("rejects unauthenticated environmental analytics and observation history", async () => {
+    const overview = await request(app).get("/api/v1/analytics/overview");
+    expect(overview.status).toBe(401);
+    const history = await request(app).get("/api/v1/facilities/000000000000000000000001/observations");
+    expect(history.status).toBe(401);
+    const rules = await request(app).get("/api/v1/rules");
+    expect(rules.status).toBe(401);
+  });
   it("rejects unauthenticated threshold rule creation", async () => {
     const r = await request(app).post("/api/v1/rules").send({ threshold: 20 });
     expect(r.status).toBe(401);
