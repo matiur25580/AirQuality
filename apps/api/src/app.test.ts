@@ -9,53 +9,55 @@ describe("AirQuality API foundation", () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ status: "ok" });
   });
+
   it("returns stable not found response", async () => {
     const r = await request(app).get("/missing");
     expect(r.status).toBe(404);
     expect(r.body.error.code).toBe("NOT_FOUND");
   });
+
   it("describes only implemented platform capabilities publicly", async () => {
     const r = await request(app).get("/api/v1/platform");
     expect(r.status).toBe(200);
     expect(r.body.integrations).toEqual([]);
   });
-  it("rejects unauthenticated facility access", async () => {
-    const r = await request(app).get("/api/v1/facilities");
+
+  it.each([
+    ["GET", "/api/v1/me"],
+    ["POST", "/api/v1/auth/logout"],
+    ["GET", "/api/v1/facilities"],
+    ["POST", "/api/v1/facilities"],
+    ["GET", "/api/v1/facilities/000000000000000000000001/sensors"],
+    ["POST", "/api/v1/facilities/000000000000000000000001/sensors"],
+    ["POST", "/api/v1/observations"],
+    ["GET", "/api/v1/analytics/overview"],
+    ["GET", "/api/v1/facilities/000000000000000000000001/observations"],
+    ["GET", "/api/v1/rules"],
+    ["POST", "/api/v1/rules"],
+    ["GET", "/api/v1/alerts"],
+    ["PATCH", "/api/v1/alerts/000000000000000000000001/status"],
+    ["GET", "/api/v1/maintenance"],
+    ["POST", "/api/v1/maintenance"],
+    ["PATCH", "/api/v1/maintenance/000000000000000000000001/status"],
+    ["GET", "/api/v1/audit"],
+  ])("rejects unauthenticated %s %s", async (method, path) => {
+    const r = await request(app)[method.toLowerCase() as "get" | "post" | "patch"](path).send({});
     expect(r.status).toBe(401);
     expect(r.body.error.code).toBe("UNAUTHENTICATED");
   });
-  it("rejects unauthenticated alert access", async () => {
-    const r = await request(app).get("/api/v1/alerts");
+
+  it("rejects malformed bearer tokens before protected handlers run", async () => {
+    const r = await request(app).get("/api/v1/facilities").set("Authorization", "Bearer not-a-valid-token");
     expect(r.status).toBe(401);
     expect(r.body.error.code).toBe("UNAUTHENTICATED");
   });
-  it("rejects unauthenticated environmental analytics and observation history", async () => {
-    const overview = await request(app).get("/api/v1/analytics/overview");
-    expect(overview.status).toBe(401);
-    const history = await request(app).get("/api/v1/facilities/000000000000000000000001/observations");
-    expect(history.status).toBe(401);
-    const rules = await request(app).get("/api/v1/rules");
-    expect(rules.status).toBe(401);
-  });
+
   it("allows only valid maintenance work-order transitions", () => {
-    expect(canTransitionMaintenance("scheduled","in_progress")).toBe(true);
-    expect(canTransitionMaintenance("scheduled","cancelled")).toBe(true);
-    expect(canTransitionMaintenance("in_progress","completed")).toBe(true);
-    expect(canTransitionMaintenance("in_progress","cancelled")).toBe(true);
-    expect(canTransitionMaintenance("completed","scheduled")).toBe(false);
-    expect(canTransitionMaintenance("cancelled","in_progress")).toBe(false);
-  });
-  it("rejects unauthenticated maintenance work-order access", async () => {
-    const list = await request(app).get("/api/v1/maintenance");
-    expect(list.status).toBe(401);
-    const create = await request(app).post("/api/v1/maintenance").send({});
-    expect(create.status).toBe(401);
-    const update = await request(app).patch("/api/v1/maintenance/000000000000000000000001/status").send({status:"completed"});
-    expect(update.status).toBe(401);
-  });
-  it("rejects unauthenticated threshold rule creation", async () => {
-    const r = await request(app).post("/api/v1/rules").send({ threshold: 20 });
-    expect(r.status).toBe(401);
-    expect(r.body.error.code).toBe("UNAUTHENTICATED");
+    expect(canTransitionMaintenance("scheduled", "in_progress")).toBe(true);
+    expect(canTransitionMaintenance("scheduled", "cancelled")).toBe(true);
+    expect(canTransitionMaintenance("in_progress", "completed")).toBe(true);
+    expect(canTransitionMaintenance("in_progress", "cancelled")).toBe(true);
+    expect(canTransitionMaintenance("completed", "scheduled")).toBe(false);
+    expect(canTransitionMaintenance("cancelled", "in_progress")).toBe(false);
   });
 });
