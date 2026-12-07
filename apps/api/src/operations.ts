@@ -16,16 +16,21 @@ const sign = (payload: object) => {
   const signature = createHmac("sha256", secret).update(body).digest("base64url");
   return body + "." + signature;
 };
-const verify = (token: string) => {
-  const [body, signature] = token.split(".");
-  if (!body || !signature) return null;
-  const expected = createHmac("sha256", secret).update(body).digest();
-  let actual: Buffer;
-  try { actual = Buffer.from(signature, "base64url"); } catch { return null; }
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+export const verifyAccessToken = (token: string) => {
   try {
-    const value = JSON.parse(Buffer.from(body, "base64url").toString());
-    return value.exp > Date.now() ? value : null;
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [body, signature] = parts;
+    if (!body || !signature || !/^[A-Za-z0-9_-]+$/.test(body) || !/^[A-Za-z0-9_-]+$/.test(signature)) return null;
+    const bodyBytes = Buffer.from(body, "base64url");
+    const actual = Buffer.from(signature, "base64url");
+    if (bodyBytes.toString("base64url") !== body || actual.toString("base64url") !== signature) return null;
+    const expected = createHmac("sha256", secret).update(body).digest();
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+    const value = JSON.parse(bodyBytes.toString()) as { sub?: unknown; org?: unknown; exp?: unknown };
+    if (typeof value.sub !== "string" || !value.sub || typeof value.org !== "string" || !value.org) return null;
+    if (typeof value.exp !== "number" || !Number.isFinite(value.exp) || value.exp <= Date.now()) return null;
+    return value;
   } catch { return null; }
 };
 
@@ -112,7 +117,7 @@ const asyncRoute = (fn: (req: AuthRequest, res: Response) => Promise<unknown>) =
   (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req as AuthRequest, res)).catch(next);
 const authenticate = asyncRoute(async (req, res) => {
   const header = req.header("authorization") ?? "";
-  const claims = header.startsWith("Bearer ") ? verify(header.slice(7)) : null;
+  const claims = header.startsWith("Bearer ") ? verifyAccessToken(header.slice(7)) : null;
   if (!claims?.sub || !claims?.org) return res.status(401).json({ error: { code: "UNAUTHENTICATED", message: "Valid access token required" } });
   const membership = await Membership.findOne({ userId: claims.sub, organizationId: claims.org }).lean();
   if (!membership) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Organization membership required" } });
