@@ -45,6 +45,11 @@ Run the repository's documented typecheck, test, lint/format and build commands 
 ### Industry-aligned roadmap candidates
 Potential future investments include SSO/MFA, lifecycle-based provisioning, event-driven integrations with retry/idempotency contracts, richer observability and service objectives, accessibility verification, retention controls, recovery exercises and threat-model review. These are candidates, not claims of delivered functionality.
 
+## API and security documentation
+
+- [Implemented API reference](docs/API.md)
+- [Security test matrix and prioritized assurance gaps](docs/security-test-matrix.md)
+
 ## Illustrative dashboard gallery
 The 12 dashboard concepts below are arranged in a **single vertical column**. All records, counts and chart values are fictional sample data. These are illustrative mockups, not captured product screenshots, live metrics or proof that every pictured workflow is implemented.
 
