@@ -1,4 +1,4 @@
-import { canTransitionMaintenance } from "./operations.js";
+import { canTransitionMaintenance, verifyAccessToken } from "./operations.js";
 import { describe, it, expect } from "vitest";
 import request from "supertest";
 import { app } from "./app.js";
@@ -59,5 +59,11 @@ describe("AirQuality API foundation", () => {
     expect(canTransitionMaintenance("in_progress", "cancelled")).toBe(true);
     expect(canTransitionMaintenance("completed", "scheduled")).toBe(false);
     expect(canTransitionMaintenance("cancelled", "in_progress")).toBe(false);
+  });
+});
+
+describe("AirQuality access token verification", () => {
+  it.each(["", "a.b.c", "a=.b", "eyJzdWIiOiJ1Iiwib3JnIjoibyIsImV4cCI6OTk5OTk5OTk5OTk5OX0=.invalid"])("rejects malformed or non-canonical tokens", (token) => {
+    expect(verifyAccessToken(token)).toBeNull();
   });
 });
