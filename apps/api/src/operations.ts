@@ -129,7 +129,7 @@ const requireRole = (...roles: string[]) => (req: Request, res: Response, next: 
   if (!auth || !roles.includes(auth.role)) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Insufficient role" } });
   next();
 };
-export const escapeSearchTerm = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\const parse = <T,>(schema: z.ZodType<T>, input: unknown): T => schema.parse(input);");
+export const escapeSearchTerm = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const parse = <T,>(schema: z.ZodType<T>, input: unknown): T => schema.parse(input);
 const id = (value: unknown): value is string => typeof value === "string" && mongoose.isValidObjectId(value);
 const audit = (auth: NonNullable<AuthRequest["auth"]>, action: string, resourceType: string, resourceId: mongoose.Types.ObjectId, details: object = {}) =>
