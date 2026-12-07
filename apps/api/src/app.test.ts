@@ -1,4 +1,4 @@
-import { canTransitionMaintenance, verifyAccessToken } from "./operations.js";
+import { canTransitionMaintenance, escapeSearchTerm, verifyAccessToken } from "./operations.js";
 import { describe, it, expect } from "vitest";
 import request from "supertest";
 import { app } from "./app.js";
@@ -65,5 +65,13 @@ describe("AirQuality API foundation", () => {
 describe("AirQuality access token verification", () => {
   it.each(["", "a.b.c", "a=.b", "eyJzdWIiOiJ1Iiwib3JnIjoibyIsImV4cCI6OTk5OTk5OTk5OTk5OX0=.invalid"])("rejects malformed or non-canonical tokens", (token) => {
     expect(verifyAccessToken(token)).toBeNull();
+  });
+});
+
+
+describe("facility search query escaping", () => {
+  it("treats user search text literally instead of as a regular expression", () => {
+    expect(escapeSearchTerm("office.*(north)+[A-Z]")).toBe("office\\.\\*\\(north\\)\\+\\[A-Z\\]");
+    expect(escapeSearchTerm("Building 12 - East")).toBe("Building 12 - East");
   });
 });

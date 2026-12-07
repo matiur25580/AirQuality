@@ -129,6 +129,7 @@ const requireRole = (...roles: string[]) => (req: Request, res: Response, next: 
   if (!auth || !roles.includes(auth.role)) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Insufficient role" } });
   next();
 };
+export const escapeSearchTerm = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const parse = <T,>(schema: z.ZodType<T>, input: unknown): T => schema.parse(input);
 const id = (value: unknown): value is string => typeof value === "string" && mongoose.isValidObjectId(value);
 const audit = (auth: NonNullable<AuthRequest["auth"]>, action: string, resourceType: string, resourceId: mongoose.Types.ObjectId, details: object = {}) =>
@@ -201,7 +202,7 @@ router.get("/me", asyncRoute(async (req, res) => {
 router.get("/facilities", asyncRoute(async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1), limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
   const filter: Record<string, unknown> = { organizationId: req.auth!.organizationId };
-  if (req.query.search) filter.name = { $regex: String(req.query.search).slice(0, 80), $options: "i" };
+  if (req.query.search) filter.name = { $regex: escapeSearchTerm(String(req.query.search).slice(0, 80)), $options: "i" };
   const [items, total] = await Promise.all([Facility.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(limit).lean(), Facility.countDocuments(filter)]);
   return res.json({ items, page, limit, total });
 }));
