@@ -112,7 +112,8 @@ MaintenanceWorkOrder.schema.index({organizationId:1,ticketCode:1},{unique:true})
 MaintenanceWorkOrder.schema.index({organizationId:1,status:1,dueAt:1});
 MaintenanceWorkOrder.schema.index({organizationId:1,sensorId:1,createdAt:-1});
 
-type AuthRequest = Request & { auth?: { userId: string; organizationId: string; role: string } };
+declare global { namespace Express { interface Request { auth?: { userId: string; organizationId: string; role: string } } } }
+type AuthRequest = Request;
 const asyncRoute = (fn: (req: AuthRequest, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req as AuthRequest, res)).catch(next);
 const authenticate = (req: AuthRequest, res: Response, next: NextFunction) => {
