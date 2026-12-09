@@ -115,15 +115,23 @@ MaintenanceWorkOrder.schema.index({organizationId:1,sensorId:1,createdAt:-1});
 type AuthRequest = Request & { auth?: { userId: string; organizationId: string; role: string } };
 const asyncRoute = (fn: (req: AuthRequest, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req as AuthRequest, res)).catch(next);
-const authenticate = asyncRoute(async (req, res) => {
-  const header = req.header("authorization") ?? "";
-  const claims = header.startsWith("Bearer ") ? verifyAccessToken(header.slice(7)) : null;
-  if (!claims?.sub || !claims?.org) return res.status(401).json({ error: { code: "UNAUTHENTICATED", message: "Valid access token required" } });
-  const membership = await Membership.findOne({ userId: claims.sub, organizationId: claims.org }).lean();
-  if (!membership) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Organization membership required" } });
-  req.auth = { userId: String(claims.sub), organizationId: String(claims.org), role: String(membership.role) };
-  return undefined;
-});
+const authenticate = (req: Request, res: Response, next: NextFunction) => {
+  void (async () => {
+    const header = req.header("authorization") ?? "";
+    const claims = header.startsWith("Bearer ") ? verifyAccessToken(header.slice(7)) : null;
+    if (!claims?.sub || !claims?.org) {
+      res.status(401).json({ error: { code: "UNAUTHENTICATED", message: "Valid access token required" } });
+      return;
+    }
+    const membership = await Membership.findOne({ userId: claims.sub, organizationId: claims.org }).lean();
+    if (!membership) {
+      res.status(403).json({ error: { code: "FORBIDDEN", message: "Organization membership required" } });
+      return;
+    }
+    req.auth = { userId: String(claims.sub), organizationId: String(claims.org), role: String(membership.role) };
+    next();
+  })().catch(next);
+};
 const requireRole = (...roles: string[]) => (req: Request, res: Response, next: NextFunction) => {
   const auth = (req as AuthRequest).auth;
   if (!auth || !roles.includes(auth.role)) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Insufficient role" } });
