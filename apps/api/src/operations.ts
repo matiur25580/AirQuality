@@ -191,7 +191,7 @@ router.post("/auth/refresh", asyncRoute(async (req, res) => {
   return res.json({ accessToken, refreshToken: nextRefresh, expiresIn: 900 });
 }));
 router.post("/auth/logout", authenticate, asyncRoute(async (req, res) => {
-  await User.updateOne({ _id: req.auth!.userId }, { $unset: { refreshHash: 1, refreshOrganizationId: 1 } });
+  await User.updateOne({ _id: req.auth!.userId }, { $unset: { refreshHash: 1, refreshOrganizationId: 1, refreshExpiresAt: 1 } });
   return res.status(204).end();
 }));
 
