@@ -2,6 +2,14 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import mongoose, { Schema } from "mongoose";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHmac } from "node:crypto";
 import { promisify } from "node:util";
+
+declare global {
+  namespace Express {
+    interface Request {
+      auth?: { userId: string; organizationId: string; role: string };
+    }
+  }
+}
 import { z } from "zod";
 
 const scrypt = promisify(scryptCallback);
