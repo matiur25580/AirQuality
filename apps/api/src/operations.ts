@@ -128,7 +128,7 @@ const authenticate = (req: AuthRequest, res: Response, next: NextFunction) => {
       res.status(403).json({ error: { code: "FORBIDDEN", message: "Organization membership required" } });
       return;
     }
-    req.auth = { userId: String(claims.sub), organizationId: String(claims.org), role: String(membership.role) };
+    (req as AuthRequest).auth = { userId: String(claims.sub), organizationId: String(claims.org), role: String(membership.role) };
     next();
   })().catch(next);
 };
