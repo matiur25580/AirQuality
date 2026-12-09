@@ -115,7 +115,7 @@ MaintenanceWorkOrder.schema.index({organizationId:1,sensorId:1,createdAt:-1});
 type AuthRequest = Request & { auth?: { userId: string; organizationId: string; role: string } };
 const asyncRoute = (fn: (req: AuthRequest, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req as AuthRequest, res)).catch(next);
-const authenticate = (req: Request, res: Response, next: NextFunction) => {
+const authenticate = (req: AuthRequest, res: Response, next: NextFunction) => {
   void (async () => {
     const header = req.header("authorization") ?? "";
     const claims = header.startsWith("Bearer ") ? verifyAccessToken(header.slice(7)) : null;
